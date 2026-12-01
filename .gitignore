@@ -5,3 +5,5 @@ flask_session/
 .env
 .DS_Store
 app/servers.json
+data/
+*.sqlite

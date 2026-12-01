@@ -1,111 +1,113 @@
+"""Local demo inventory.
+
+SSH username and auth values are stored for the form only.
+Nothing in this module opens a connection, and auth values are omitted
+from values returned to routes so they are not logged or rendered.
+"""
+
+from __future__ import annotations
+
 import json
 import os
-import base64
-from cryptography.fernet import Fernet
+import uuid
+from pathlib import Path
+
+AUTH_TYPES = ("password", "key_path")
+_MAX_NAME = 80
+_MAX_HOST = 255
+_MAX_USERNAME = 64
+_MAX_SECRET = 512
 
 
-class ServerStore:
-    """Persists monitored server configurations in a JSON file.
-    
-    Credentials are obfuscated using a Fernet key derived from the
-    application secret. In production, store the key in a secure
-    secret manager.
-    """
-    
-    def __init__(self, storage_path=None):
-        self.storage_path = storage_path or os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            'servers.json'
-        )
-        if not os.path.exists(self.storage_path):
-            self._save({})
-        self._ensure_key()
-    
-    def _ensure_key(self):
-        secret = os.getenv('SECRET_KEY')
-        if not secret:
-            raise RuntimeError('SECRET_KEY must be set in the environment (via .env).')
-        digest = __import__('hashlib').sha256(secret.encode()).digest()
-        self._fernet = Fernet(base64.urlsafe_b64encode(digest))
-    
-    def _encrypt(self, value):
-        if not value:
-            return None
-        return self._fernet.encrypt(value.encode()).decode()
-    
-    def _decrypt(self, value):
-        if not value:
-            return None
-        try:
-            return self._fernet.decrypt(value.encode()).decode()
-        except Exception:
-            return None
-    
-    def _load(self):
-        with open(self.storage_path, 'r') as f:
-            return json.load(f)
-    
-    def _save(self, data):
-        with open(self.storage_path, 'w') as f:
-            json.dump(data, f, indent=2)
-    
-    def add_server(self, server):
-        data = self._load()
-        host = server['host']
-        if host in data:
-            return False
-        server['password'] = self._encrypt(server.get('password'))
-        server['sudo_password'] = self._encrypt(server.get('sudo_password'))
-        data[host] = server
-        self._save(data)
-        return True
-    
-    def update_server(self, host, updates):
-        data = self._load()
-        if host not in data:
-            return False
-        if 'password' in updates and updates.get('password'):
-            updates['password'] = self._encrypt(updates['password'])
-        if 'sudo_password' in updates and updates.get('sudo_password'):
-            updates['sudo_password'] = self._encrypt(updates['sudo_password'])
-        data[host].update(updates)
-        self._save(data)
-        return True
-    
-    def remove_server(self, host):
-        data = self._load()
-        if host in data:
-            del data[host]
-            self._save(data)
-            return True
+def _data_path() -> Path:
+    configured = os.getenv("SERVER_DATA_PATH")
+    if configured:
+        return Path(configured)
+    return Path(__file__).resolve().parents[2] / "data" / "servers.json"
+
+
+def _load() -> list[dict]:
+    path = _data_path()
+    if not path.exists():
+        return []
+    raw = path.read_text(encoding="utf-8").strip()
+    if not raw:
+        return []
+    data = json.loads(raw)
+    if not isinstance(data, list):
+        return []
+    return [item for item in data if isinstance(item, dict)]
+
+
+def _save(servers: list[dict]) -> None:
+    path = _data_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(servers, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def redact_server(server: dict) -> dict:
+    """Return a copy safe to render or log. The auth secret is never included."""
+    return {
+        "id": server.get("id", ""),
+        "name": server.get("name", ""),
+        "host": server.get("host", ""),
+        "ssh_username": server.get("ssh_username", ""),
+        "ssh_auth_type": server.get("ssh_auth_type", ""),
+        "ssh_auth_set": bool(server.get("ssh_auth_value")),
+    }
+
+
+def list_servers() -> list[dict]:
+    return [redact_server(server) for server in _load()]
+
+
+def get_server(server_id: str) -> dict | None:
+    for server in _load():
+        if server.get("id") == server_id:
+            return redact_server(server)
+    return None
+
+
+def add_server(
+    name: str,
+    host: str,
+    ssh_username: str = "",
+    ssh_auth_type: str = "password",
+    ssh_auth_value: str = "",
+) -> dict:
+    clean_name = name.strip()
+    clean_host = host.strip()
+    clean_username = ssh_username.strip()
+    auth_type = ssh_auth_type if ssh_auth_type in AUTH_TYPES else ""
+    if not clean_name or not clean_host:
+        raise ValueError("Name and host are required.")
+    if len(clean_name) > _MAX_NAME or len(clean_host) > _MAX_HOST:
+        raise ValueError("Name or host is too long.")
+    if len(clean_username) > _MAX_USERNAME or len(ssh_auth_value) > _MAX_SECRET:
+        raise ValueError("SSH fields are too long.")
+    if ssh_auth_value and not auth_type:
+        raise ValueError("Choose password or key path for the SSH auth value.")
+
+    record = {
+        "id": uuid.uuid4().hex,
+        "name": clean_name,
+        "host": clean_host,
+        "ssh_username": clean_username,
+        "ssh_auth_type": auth_type or "password",
+        "ssh_auth_value": ssh_auth_value,
+    }
+    servers = _load()
+    servers.append(record)
+    _save(servers)
+    return redact_server(record)
+
+
+def remove_server(server_id: str) -> bool:
+    servers = _load()
+    kept = [server for server in servers if server.get("id") != server_id]
+    if len(kept) == len(servers):
         return False
-    
-    def get_server(self, host, with_credentials=False):
-        data = self._load()
-        server = data.get(host)
-        if not server:
-            return None
-        server = dict(server)
-        if with_credentials:
-            server['password'] = self._decrypt(server.get('password'))
-            server['sudo_password'] = self._decrypt(server.get('sudo_password'))
-        else:
-            server.pop('password', None)
-            server.pop('sudo_password', None)
-        return server
-    
-    def list_servers(self, os_type=None):
-        data = self._load()
-        servers = []
-        for host, server in data.items():
-            item = dict(server)
-            item['host'] = host
-            item.pop('password', None)
-            item.pop('sudo_password', None)
-            if os_type and item.get('os_type') != os_type:
-                continue
-            servers.append(item)
-        return servers
-
-
-store = ServerStore()
+    _save(kept)
+    return True

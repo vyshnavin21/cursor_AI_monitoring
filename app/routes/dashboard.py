@@ -1,68 +1,97 @@
-from functools import wraps
-from flask import Blueprint, jsonify, redirect, render_template, session, url_for
-from app.services import get_monitor
-from app.services.server_store import store
-from app.services.remote_monitor import RemoteMonitor
+import hmac
+import secrets
 
-dashboard_bp = Blueprint('dashboard', __name__)
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, session, url_for
+
+from app.services.local_monitor import get_live_metrics
+from app.services.mock_monitor import get_mock_metrics
+from app.services.server_store import add_server, list_servers, remove_server
+
+dashboard_bp = Blueprint("dashboard", __name__)
+
+METRIC_SERVERS = {
+    "demo": {"name": "Demo Linux Host", "host": "192.0.2.10", "source": "mock"},
+    "local": {"name": "This machine (live)", "host": "127.0.0.1", "source": "local"},
+}
 
 
-def login_required(f):
-    @wraps(f)
-    def decorated_function(*args, **kwargs):
-        if not session.get('logged_in'):
-            return redirect(url_for('auth.login'))
-        return f(*args, **kwargs)
-    return decorated_function
-
-
-@dashboard_bp.route('/')
-@login_required
+@dashboard_bp.route("/")
 def index():
-    servers = store.list_servers()
-    linux_servers = [s for s in servers if s.get('os_type') == 'linux']
-    windows_servers = [s for s in servers if s.get('os_type') == 'windows']
-    return render_template('index.html',
-                           linux_servers=linux_servers,
-                           windows_servers=windows_servers)
+    return render_template("index.html")
 
 
-@dashboard_bp.route('/monitor/<path:host>')
-@login_required
-def monitor(host):
-    if host == 'localhost':
-        return render_template('monitor.html', host='localhost', system_type='mac')
-    server = store.get_server(host)
-    if not server:
-        return redirect(url_for('dashboard.index'))
-    return render_template('monitor.html', host=host,
-                           system_type=server.get('os_type'))
+def _csrf_token() -> str:
+    token = session.get("csrf_token")
+    if not isinstance(token, str) or not token:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
 
 
-@dashboard_bp.route('/api/stats')
-@login_required
-def get_stats():
-    monitor = get_monitor()
-    return jsonify(monitor.get_all_stats())
+def _reject_bad_csrf() -> None:
+    sent = request.form.get("csrf_token", "")
+    expected = session.get("csrf_token", "")
+    if not isinstance(sent, str) or not isinstance(expected, str):
+        abort(400)
+    if not expected or not hmac.compare_digest(sent, expected):
+        abort(400)
 
 
-@dashboard_bp.route('/api/stats/<path:host>')
-@login_required
-def get_remote_stats(host):
-    if host == 'localhost':
-        monitor = get_monitor()
-        return jsonify(monitor.get_all_stats())
-    server = store.get_server(host, with_credentials=True)
-    if not server:
-        return jsonify({'error': 'Server not found'}), 404
-    try:
-        monitor = RemoteMonitor(
-            host=server['host'],
-            username=server['username'],
-            password=server['password'] or '',
-            port=int(server['port'] or 22),
-            os_type=server['os_type']
-        )
-        return jsonify(monitor.get_all_stats())
-    except Exception as e:
-        return jsonify({'error': str(e)}), 502
+@dashboard_bp.route("/servers", methods=["GET", "POST"])
+def servers():
+    error = None
+    if request.method == "POST":
+        _reject_bad_csrf()
+        try:
+            add_server(
+                name=request.form.get("name", ""),
+                host=request.form.get("host", ""),
+                ssh_username=request.form.get("ssh_username", ""),
+                ssh_auth_type=request.form.get("ssh_auth_type", "password"),
+                ssh_auth_value=request.form.get("ssh_auth_value", ""),
+            )
+        except ValueError as exc:
+            error = str(exc)
+        else:
+            return redirect(url_for("dashboard.servers"))
+    return render_template(
+        "servers.html",
+        servers=list_servers(),
+        error=error,
+        csrf_token=_csrf_token(),
+    )
+
+
+@dashboard_bp.route("/servers/<server_id>/remove", methods=["POST"])
+def remove_inventory_server(server_id: str):
+    _reject_bad_csrf()
+    remove_server(server_id)
+    return redirect(url_for("dashboard.servers"))
+
+
+@dashboard_bp.route("/servers/<server_id>")
+def server_detail(server_id: str):
+    meta = METRIC_SERVERS.get(server_id)
+    if not meta:
+        abort(404)
+    return render_template(
+        "server_detail.html",
+        server_id=server_id,
+        server_name=meta["name"],
+        host=meta["host"],
+        metrics_source=meta["source"],
+    )
+
+
+@dashboard_bp.route("/servers/demo")
+def server_detail_demo():
+    return server_detail("demo")
+
+
+@dashboard_bp.route("/api/servers/<server_id>/metrics")
+def server_metrics(server_id: str):
+    if server_id not in METRIC_SERVERS:
+        return jsonify({"error": "Server not found"}), 404
+    if server_id == "local":
+        return jsonify(get_live_metrics())
+    return jsonify(get_mock_metrics(server_id))

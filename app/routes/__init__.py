@@ -1,3 +1,1 @@
-from .auth import auth_bp
-from .dashboard import dashboard_bp
-from .servers import servers_bp
+# Blueprints are imported from their modules in create_app (avoids loading unused routes on reload).

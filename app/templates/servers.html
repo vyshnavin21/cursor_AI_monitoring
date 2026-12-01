@@ -1,134 +1,100 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Manage Servers - System Monitor</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-</head>
-<body class="dashboard-body">
-    <nav class="navbar">
-        <div class="navbar-brand">
-            <a href="{{ url_for('dashboard.index') }}" class="brand-link">
-                <i class="fas fa-chart-line"></i>
-                <span>System Monitor</span>
-            </a>
-        </div>
-        <div class="navbar-right">
-            <a href="{{ url_for('dashboard.index') }}" class="btn-logout">
-                <i class="fas fa-arrow-left"></i>
-                Back
-            </a>
-            <div class="navbar-user">
-                <i class="fas fa-user-circle"></i>
-                <span>{{ session.username }}</span>
-            </div>
-            <a href="{{ url_for('auth.logout') }}" class="btn-logout">
-                <i class="fas fa-sign-out-alt"></i>
-                Logout
-            </a>
-        </div>
-    </nav>
+{% extends "layout.html" %}
+{% set active_page = 'servers' %}
 
-    <main class="dashboard-container">
-        <div class="page-header">
-            <h1>
-                <i class="fab {{ 'fa-linux' if os_type == 'linux' else 'fa-windows' }}"></i>
-                {{ os_type|capitalize }} Servers
-            </h1>
-            <p>Add a remote {{ os_type }} server using SSH credentials</p>
-        </div>
+{% block title %}Servers — Linux Server Monitor{% endblock %}
 
-        <div class="add-server-panel">
-            <div class="panel-header">
-                <h2><i class="fas fa-plus-circle"></i> Add New {{ os_type|capitalize }} Server</h2>
-            </div>
-            <form id="addServerForm" class="add-server-form">
-                <input type="hidden" name="os_type" value="{{ os_type }}">
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="name">Display Name</label>
-                        <input type="text" id="name" name="name" placeholder="e.g. Web Server 1">
-                    </div>
-                    <div class="form-group">
-                        <label for="host">Host / IP <span class="required">*</span></label>
-                        <input type="text" id="host" name="host" placeholder="e.g. 192.168.1.100" required>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="username">Username <span class="required">*</span></label>
-                        <input type="text" id="username" name="username" placeholder="SSH username" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="password">Password <span class="required">*</span></label>
-                        <input type="password" id="password" name="password" placeholder="SSH password" required>
-                    </div>
-                    <div class="form-group compact">
-                        <label for="port">Port</label>
-                        <input type="number" id="port" name="port" value="22" min="1" max="65535">
-                    </div>
-                </div>
-                <div class="form-actions">
-                    <button type="button" id="testConnectionBtn" class="btn-secondary">
-                        <i class="fas fa-plug"></i> Test Connection
-                    </button>
-                    <button type="submit" class="btn-primary">
-                        <i class="fas fa-plus"></i> Add Server
-                    </button>
-                </div>
-                <div id="formMessage" class="form-message"></div>
-            </form>
-        </div>
+{% block content %}
+<div class="page-header">
+    <h1><i class="fab fa-linux"></i> Linux servers</h1>
+    <p>Add hosts to this demo inventory. SSH fields are stored only and are never used to connect.</p>
+</div>
 
-        <div class="panel">
-            <div class="panel-header">
-                <h2><i class="fas fa-server"></i> Connected {{ os_type|capitalize }} Servers</h2>
-            </div>
-            <div class="table-wrapper">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Name</th>
-                            <th>Host</th>
-                            <th>Username</th>
-                            <th>Port</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="serversTable">
-                        <tr>
-                            <td colspan="5" class="loading">Loading servers...</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </main>
-
-    <div id="deleteModal" class="modal-overlay">
-        <div class="modal">
-            <div class="modal-header">
-                <h3>Remove Server</h3>
-                <button class="modal-close" data-close>&times;</button>
-            </div>
-            <div class="modal-body">
-                <p>Are you sure you want to remove <strong id="deleteHostName"></strong> from monitoring?</p>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-secondary" data-close>Cancel</button>
-                <button id="confirmDeleteBtn" class="btn-danger">
-                    <i class="fas fa-trash"></i> Remove
-                </button>
-            </div>
-        </div>
+<div class="panel">
+    <div class="panel-header">
+        <h2><i class="fas fa-plus"></i> Add a server</h2>
     </div>
+    <form method="post" action="{{ url_for('dashboard.servers') }}" class="add-server-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if error %}
+        <div class="alert alert-error">{{ error }}</div>
+        {% endif %}
+        <div class="form-row">
+            <div class="form-group">
+                <label for="name">Display name <span class="required">*</span></label>
+                <input type="text" id="name" name="name" maxlength="80" required>
+            </div>
+            <div class="form-group">
+                <label for="host">Host <span class="required">*</span></label>
+                <input type="text" id="host" name="host" maxlength="255" placeholder="192.0.2.10" required>
+            </div>
+            <div class="form-group">
+                <label for="ssh_username">SSH username</label>
+                <input type="text" id="ssh_username" name="ssh_username" maxlength="64" autocomplete="off">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label for="ssh_auth_type">SSH auth type</label>
+                <select id="ssh_auth_type" name="ssh_auth_type">
+                    <option value="password">Password</option>
+                    <option value="key_path">Key path</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="ssh_auth_value">Password or key path</label>
+                <input type="password" id="ssh_auth_value" name="ssh_auth_value" maxlength="512" autocomplete="new-password">
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn-primary"><i class="fas fa-save"></i> Save to inventory</button>
+        </div>
+    </form>
+</div>
 
-    <script>
-        window.CURRENT_OS = "{{ os_type }}";
-    </script>
-    <script src="{{ url_for('static', filename='js/servers.js') }}"></script>
-</body>
-</html>
+<div class="panel">
+    <div class="panel-header">
+        <h2><i class="fas fa-server"></i> Registered hosts</h2>
+    </div>
+    {% if servers %}
+    <div class="table-wrap">
+        <table class="inventory-table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Host</th>
+                    <th>SSH user</th>
+                    <th>Auth</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for server in servers %}
+                <tr>
+                    <td>{{ server.name }}</td>
+                    <td>{{ server.host }}</td>
+                    <td>{{ server.ssh_username or "—" }}</td>
+                    <td>
+                        {% if server.ssh_auth_type == "key_path" %}Key path{% else %}Password{% endif %}
+                        {% if server.ssh_auth_set %}stored{% else %}not set{% endif %}
+                    </td>
+                    <td>
+                        <form method="post" action="{{ url_for('dashboard.remove_inventory_server', server_id=server.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="btn-danger">Remove from inventory</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="panel-text muted">Remove deletes the row from this demo only. The remote host is not changed.</p>
+    {% else %}
+    <div class="empty-state">
+        <i class="fas fa-inbox"></i>
+        <h3>No servers yet</h3>
+        <p>Add a display name and host above. The list is kept in a local file and stays after refresh.</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

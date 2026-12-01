@@ -1,0 +1,52 @@
+{% extends "layout.html" %}
+{% set active_page = 'local' if metrics_source == 'local' else 'detail' %}
+
+{% block title %}{{ server_name }} — Linux Server Monitor{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>{{ server_name }}</h1>
+    <p class="text-secondary">
+        {{ host }}
+        · {% if metrics_source == 'local' %}live CPU/memory from this host{% else %}simulated demo metrics{% endif %}
+    </p>
+</div>
+
+<div class="stat-cards" id="metricCards" data-server-id="{{ server_id }}" data-refresh-seconds="5">
+    <div class="stat-card">
+        <span class="stat-label">CPU</span>
+        <span class="stat-value" id="metric-cpu">—</span>
+        <span class="stat-hint" id="metric-updated">Loading…</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">Memory</span>
+        <span class="stat-value" id="metric-memory">—</span>
+        <span class="stat-hint" id="metric-memory-pct"></span>
+    </div>
+    {% if metrics_source == 'mock' %}
+    <div class="stat-card">
+        <span class="stat-label">Network in</span>
+        <span class="stat-value" id="metric-net-in">—</span>
+    </div>
+    <div class="stat-card">
+        <span class="stat-label">Network out</span>
+        <span class="stat-value" id="metric-net-out">—</span>
+    </div>
+    {% endif %}
+</div>
+
+{% if metrics_source == 'mock' %}
+<div class="panel">
+    <div class="panel-header">
+        <h2><i class="fas fa-network-wired"></i> Listening ports (sample)</h2>
+    </div>
+    <ul class="port-list placeholder-ports" id="metric-ports">
+        <li><span class="port-num">—</span> loading</li>
+    </ul>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/monitor.js') }}"></script>
+{% endblock %}

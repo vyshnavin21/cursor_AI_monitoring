@@ -3,19 +3,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Required for local demo: SECRET_KEY (sessions in Phase 2+).
+# Optional until auth: ADMIN_PASSWORD or ADMIN_PASSWORD_HASH.
+
 
 class Config:
-    SECRET_KEY = os.getenv('SECRET_KEY')
-    SESSION_TYPE = 'filesystem'
-    SESSION_PERMANENT = False
-    SESSION_USE_SIGNER = True
-    PERMANENT_SESSION_LIFETIME = 1800
-
-    ADMIN_USERNAME = os.getenv('ADMIN_USERNAME')
-    ADMIN_PASSWORD_HASH = os.getenv('ADMIN_PASSWORD_HASH')
+    SECRET_KEY = os.getenv("SECRET_KEY")
 
 
-class DevelopmentConfig(Config):
+class Dev(Config):
+    """Local development defaults."""
+
     DEBUG = True
 
 
@@ -24,7 +22,7 @@ class ProductionConfig(Config):
 
 
 config = {
-    'development': DevelopmentConfig,
-    'production': ProductionConfig,
-    'default': DevelopmentConfig
+    "development": Dev,
+    "production": ProductionConfig,
+    "default": Dev,
 }
